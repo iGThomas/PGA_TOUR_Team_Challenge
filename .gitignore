@@ -1,0 +1,20 @@
+# build intermediates
+*.obj
+*.exp
+*.lib
+*.res
+*.pdb
+*.ilk
+*.log
+__pycache__/
+*.pyc
+.vs/
+
+# release files (uploaded to GitHub Releases, not committed)
+dist/
+
+# game files and disc images never belong here
+*.iso
+*.cab
+*.am
+*.gvr
