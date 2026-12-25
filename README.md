@@ -4,8 +4,6 @@ Play the GlobalVR arcade game **PGA TOUR Golf Team Challenge** (version 4.0) on 
 
 You get the real arcade menus and the 3D golf round. The arcade trackball and buttons are replaced by your mouse and keyboard. Your PC stays a normal PC: the game does not replace the desktop, start with Windows or restart the computer.
 
-> **In development.** The game runs and is playable, but there is no installer and nothing to download yet.
-
 <p align="center">
   <img src="docs/images/round.jpg" alt="A golf round at 1440x1080" width="49%">
   <img src="docs/images/menu.jpg" alt="The main menu" width="49%">
@@ -15,31 +13,36 @@ You get the real arcade menus and the 3D golf round. The arcade trackball and bu
   <a href="https://discord.gg/h7tBkSMbeB"><img src="https://img.shields.io/badge/Discord-join%20the%20community-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord community"></a>
 </p>
 
-## What works
+## What you need
 
-| Part | State |
-|---|---|
-| Arcade menus | Work with mouse and keyboard |
-| Golf round, started from the menus | Playable |
-| Full screen | Works for the menus and the round |
-| Sharper picture | The round is drawn at your screen's height instead of 800x600 |
-| Gamepad | Planned |
-| Installer | Planned |
+- Windows 10 or 11, 64-bit
+- About 5.5 GB of free space to install. The game takes 3 GB afterwards.
+- The three discs of PGA TOUR Team Challenge 4.0.0, part number 050-0098-01, as ISO files or real discs
 
-## Known problems
+The game itself is not included in the download. (Coming Soon)
 
-- In rare cases a round starts with a black course behind the scores. Close the round and start it again.
-- Quitting a round from the pause menu ends with an error. Closing it with Alt+F4 works.
-- The leaderboard shown after a hole does not load.
-- A complete round of 9 or 18 holes has not been tested to the end.
+## Install
 
-## What you will need
+1. Download **`PGA-TOUR-Team-Challenge-<version>-Setup.exe`** from [Releases](../../releases).
+2. Mount the three ISO files: right-click each one > **Mount**. Or leave them in the same folder as the Setup file, and Setup opens them itself.
+3. Double-click the Setup file. Click **Yes** when Windows asks for administrator rights.
+4. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+5. Pick a folder, for example `C:\Games`. The install takes a few minutes.
+6. Start the game from its desktop shortcut.
 
-- Windows 11. Other versions have not been tested.
-- About 3 GB of free space.
-- The three discs of PGA TOUR Team Challenge 4.0.0, part number 050-0098-01.
+With real discs and one drive, Setup asks for the next disc.
 
-The game files are not included in this repository.
+## Update
+
+Download the newest Setup and run it. It finds your install and asks "Update it now?".
+
+No disc is needed. Your scores and settings are kept. A copy goes to the `Backup` folder in the install folder first.
+
+## Remove
+
+Open Windows Settings > **Apps**. Choose **PGA TOUR Team Challenge (GlobalVR arcade)**, then **Uninstall**.
+
+Your scores and settings are copied to `Documents\PGA_GVR Backup` first.
 
 ## Controls
 
@@ -59,9 +62,16 @@ The game files are not included in this repository.
 
 Difficulty can be changed on the course, golfer and game length screens. It goes from Very Easy to Very Hard.
 
+## Known problems
+
+- In rare cases a round starts with a black course behind the scores. Close the round and start it again.
+- Quitting a round from the pause menu ends with an error. Closing it with Alt+F4 works.
+- The leaderboard shown after a hole does not load.
+- Gamepads do not work yet.
+
 ## Settings
 
-All settings are in `pga_settings.ini`, next to the game. Each one has a short note. Change a value, save, and start the game.
+All settings are in `pga_settings.ini` in the install folder. Each one has a short note. Change a value, save, and start the game.
 
 | Setting | What it does |
 |---|---|
