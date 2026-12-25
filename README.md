@@ -82,6 +82,18 @@ All settings are in `pga_settings.ini` in the install folder. Each one has a sho
 | `InvertY` | `true` reverses the swing direction. |
 | `[Controls]` | The key or mouse button for each action. |
 
+## Source code
+
+| Folder | What is in it |
+|---|---|
+| `src` | The launcher, the controls and display code, the database layer and Setup |
+| `Deploy` | The finished files that the installer copies |
+| `Tools` | The scripts that make the database and the Setup file |
+
+To build it, run `src\build.cmd` with Visual Studio (C++) installed. Then run `Tools\Make-Release.ps1 -Version 0.1` to make the Setup file.
+
+You can also install without the Setup file: download the source code and double-click `Install.bat`.
+
 ## More
 
 [docs/MODS.md](docs/MODS.md) lists every change compared with the arcade.
