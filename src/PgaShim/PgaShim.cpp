@@ -4,7 +4,9 @@
 //   * dongle: answers the three questions the engine asks about the game's dongle
 //   * display: optional window mode, no desktop resolution change
 #define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
 #include <windows.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -590,13 +592,14 @@ static void frame_tick(void* dev)
 typedef HRESULT (__fastcall* DxPresent)(void*, void*, const RECT*, const RECT*, HWND, const void*);
 static DxPresent o_dxpresent;
 
+static volatile bool g_endOnQuit = false;        // online wait: the engine fails without its window, so the program ends with it
 static void pump_messages(void)
 {
     static volatile LONG busy = 0;
     if (InterlockedExchange(&busy, 1)) return;       // a message handler may present again
     MSG m;
     for (int i = 0; i < 32 && PeekMessageA(&m, NULL, 0, 0, PM_REMOVE); i++) {
-        if (m.message == WM_QUIT) { PostQuitMessage((int)m.wParam); break; }
+        if (m.message == WM_QUIT) { if (g_endOnQuit) { shim_log("online: window closed, the program ends"); TerminateProcess(GetCurrentProcess(), 0); } PostQuitMessage((int)m.wParam); break; }
         TranslateMessage(&m);
         DispatchMessageA(&m);
     }
@@ -803,6 +806,7 @@ static int __fastcall h_usb_init(void* self, void* edx)
 }
 
 #include "PgaInput.h"
+#include "PgaNet.h"
 
 static void __fastcall h_usb_update(void* self, void* edx, int n)
 {
@@ -855,6 +859,7 @@ static BOOL WINAPI h_setcur(int, int) { InterlockedIncrement(&g_cursorMoves); re
 static BOOL WINAPI h_clipcur(const RECT* r) { if (r) InterlockedIncrement(&g_cursorClips); return TRUE; }
 static int WINAPI h_showcur(BOOL b) { InterlockedIncrement(&g_cursorShows); return o_showcur(b); }
 
+static void hook_tasks(void);
 static void guard_modules(void)
 {
     static const char* const names[] = { NULL, "DXWrap.dll", "Engine.dll" };
@@ -935,6 +940,9 @@ static BOOL WINAPI h_cprA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSEC
     _snprintf(fixed, sizeof fixed, "\"%s\"%s", real, p);
     fixed[sizeof fixed - 1] = 0;
     LPCSTR cwd2 = (cwd && map_a(cwd, dir, sizeof dir)) ? dir : cwd;
+    // World Tour never expected Free Play: with no holes paid for it ends before the first shot.
+    char* buy = strstr(fixed, "/GVRGAME 5 ") ? strstr(fixed, "/BUYIN  /AE  ") : NULL;
+    if (buy) memcpy(buy, "/FREEPLAY    ", 13);
     shim_log("launch: %s", fixed);
     BOOL ok = o_cprA(NULL, fixed, pa, ta, inh, fl | CREATE_SUSPENDED, env, cwd2, si, pi);
     if (!ok) { shim_log("launch failed: Windows error %lu", GetLastError()); return FALSE; }
@@ -1047,6 +1055,67 @@ static DWORD WINAPI h_plugin_wait(HANDLE h, DWORD ms)
     return o_wait(h, (ms == 1000 && rva >= 0x2D000 && rva < 0x2E800) ? 0 : ms);
 }
 
+// "A device was connected or removed" goes to every plug-in of the menus. While they load, one entry can hold a small
+// number (239) where the function should be, and the menus crashed on it. Such an entry is skipped.
+static DWORD __cdecl listener(BYTE* entry)
+{
+    DWORD f = *(DWORD*)(entry + 12);
+    if (f && f < 0x10000) { shim_log("shell: device message skipped, a plug-in entry holds 0x%08lx", f); return 0; }
+    return f;
+}
+static __declspec(naked) void t_listener(void)
+{
+    __asm {
+        push eax
+        call listener
+        add esp, 4
+        test eax, eax
+        ret
+    }
+}
+static void guard_device_event(void)
+{
+    BYTE* at = (BYTE*)GetModuleHandleA(NULL) + 0x392D2;
+    DWORD old;
+    bool ok = !IsBadReadPtr(at, 7) && !memcmp(at, "\x8B\x40\x0C\x85\xC0\x74\x06", 7) && VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old);
+    if (ok) {
+        at[0] = 0xE8; *(int*)(at + 1) = (int)((BYTE*)t_listener - (at + 5));
+        VirtualProtect(at, 5, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), at, 5);
+    }
+    shim_log("shell: device message guard %s", ok ? "on" : "NOT available");
+}
+
+// The menus enlarge their pictures to the screen, but drew their texts at the arcade's 800x600 size.
+typedef int (__cdecl* SetCharSize)(void* face, int w, int h, unsigned dpiX, unsigned dpiY);
+static SetCharSize o_charSize;
+static double g_textX = 1, g_textY = 1;
+static int __cdecl h_charSize(void* face, int w, int h, unsigned dpiX, unsigned dpiY)
+{
+    return o_charSize(face, w, h, (unsigned)(dpiX * g_textX + 0.5), (unsigned)(dpiY * g_textY + 0.5));
+}
+static void scale_menu_text(void)
+{
+    char ini[MAX_PATH], mode[16], fit[16];
+    _snprintf(ini, sizeof ini, "%s\\pga_settings.ini", g_root); ini[sizeof ini - 1] = 0;
+    GetPrivateProfileStringA("Display", "Mode", "borderless", mode, sizeof mode, ini);
+    GetPrivateProfileStringA("Display", "Stretch", "false", fit, sizeof fit, ini);
+    if (!_stricmp(mode, "window")) return;
+    g_textX = GetSystemMetrics(SM_CXSCREEN) / 800.0;
+    g_textY = GetSystemMetrics(SM_CYSCREEN) / 600.0;
+    if (_stricmp(fit, "true") && strcmp(fit, "1")) g_textX = g_textY = g_textX < g_textY ? g_textX : g_textY;
+    BYTE* at = (BYTE*)GetModuleHandleA(NULL) + 0x14FF88;
+    DWORD old;
+    bool ok = !IsBadReadPtr(at, 17) && !memcmp(at, "\x6A\x60\x6A\x60\x50\x50\xFF\x76\x04\x89\x46\x40\xE8", 13) && VirtualProtect(at, 17, PAGE_EXECUTE_READWRITE, &old);
+    if (ok) {
+        o_charSize = (SetCharSize)(at + 17 + *(int*)(at + 13));
+        *(int*)(at + 13) = (int)((BYTE*)h_charSize - (at + 17));
+        VirtualProtect(at, 17, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), at, 17);
+    }
+    shim_log("shell: text size x%.2f, x%.2f %s", g_textX, g_textY, ok ? "on" : "NOT available");
+}
+
 static void shell_modules(void)
 {
     static bool exeDone, plugDone, plusDone, zeusDone, ioDone, dongleDone, herculesDone;
@@ -1055,6 +1124,8 @@ static void shell_modules(void)
     void* dummy;
     if (!exeDone) {
         exeDone = true;
+        guard_device_event();
+        scale_menu_text();
         shim_log("shell: launch guard %s", patch_import(GetModuleHandleA(NULL), "KERNEL32.dll", "CreateProcessA", (void*)h_cprA, &dummy) ? "active" : "NOT active");
     }
     HMODULE m;
@@ -1202,6 +1273,8 @@ static void after_load(void)
             static void* const hooks[] = { (void*)h_sd_ctor, (void*)h_sd_inserted, (void*)h_sd_read, (void*)h_sd_buf, (void*)h_sd_id, (void*)h_sd_dtor };
             patch_delay_imports(e, "PLUSDE.dll", names, hooks, 6);
             hook_board(e);
+            net_start(e);
+            hook_tasks();
             if (g_trace && !patch_import(e, "DXWrap.dll",
                     "?GetTexture@TextureCacheC@@QAEPAVCachableTextureC@@ABV?$CStringT@DV?$StrTraitMFC_DLL@DV?$ChTraitsCRT@D@ATL@@@@@ATL@@PAH@Z",
                     (void*)h_gettex, (void**)&o_gettex))
@@ -1220,6 +1293,16 @@ static void after_load(void)
             }
         }
     }
+}
+
+typedef HANDLE (WINAPI* MutexA)(LPSECURITY_ATTRIBUTES, BOOL, LPCSTR);
+static MutexA o_mutexA;
+static HANDLE WINAPI h_mutexA(LPSECURITY_ATTRIBUTES a, BOOL own, LPCSTR n)
+{
+    char b[300], tag[16] = "";
+    GetEnvironmentVariableA("PGA_NET_COPY", tag, sizeof tag);
+    if (n) { _snprintf(b, sizeof b, "%s %s", n, tag); n = b; }
+    return o_mutexA(a, own, n);
 }
 
 // ------------------------------------------------------------------ trace hooks
@@ -1301,6 +1384,67 @@ static void scan_stack(const char* what, DWORD* sp)
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     shim_log("%s", line);
+}
+
+// ------------------------------------------------------------------ the end of a round
+// The game runs its screens as a list of tasks (0x420150). At the end of a round, and after "Quit game? Yes",
+// a task deletes itself while it runs. The original then asks it whether it is finished and crashes.
+typedef int (__fastcall* Task0)(void* self, void*);
+typedef int (__fastcall* Task1)(void* self, void*, void* arg);
+static bool task_alive(void* o, void* table)
+{
+    __try { return *(void**)o == table; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+// A living task starts with a table in the game's own read-only data; freed memory does not.
+static void** task_table(BYTE* node, void** o)
+{
+    __try {
+        *o = *(void**)(node + 8);
+        DWORD t = *(DWORD*)*o, f = *(DWORD*)(t + 0x48);
+        return t > 0x481000 && t < 0x4B0000 && f > 0x401000 && f < 0x481000 ? (void**)t : NULL;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return NULL; }
+}
+static const char* task_name(void* table)
+{
+    __try { return (const char*)(*(BYTE**)(*(BYTE**)((BYTE*)table - 4) + 12) + 8); } __except (EXCEPTION_EXECUTE_HANDLER) { return "?"; }
+}
+static int __fastcall h_runTasks(BYTE* self, void*)
+{
+    void* own = *(void**)self;
+    const char* before = "-";
+    for (BYTE* node = *(BYTE**)(self + 0x41); node; ) {
+        void* o = NULL, ** t = task_table(node, &o);
+        if (!t) {
+            shim_log("round: a task in the list was gone (parent %.60s, the one before %.60s)", task_name(own), before);
+            return 0;
+        }
+        before = task_name(t);
+        node = *(BYTE**)(node + 4);
+        ((Task0)t[0x48 / 4])(o, NULL);
+        bool here = task_alive(o, t), parent = task_alive(self, own);
+        if (!here || !parent) {
+            shim_log("round: a task ended itself while running (%.60s, parent %.60s %s)", task_name(t), task_name(own), parent ? "still there" : "gone too");
+            return 0;
+        }
+        if (((Task0)t[0x18 / 4])(o, NULL) == 0) {
+            void** mine = (void**)own;
+            int r = ((Task1)mine[0x98 / 4])(self, NULL, o);
+            ((Task1)mine[0x58 / 4])(self, NULL, (void*)r);
+        }
+    }
+    return *(int*)(self + 0x31) != -1 && ((Task0)((void**)own)[0x50 / 4])(self, NULL) != -1;
+}
+static void hook_tasks(void)
+{
+    BYTE* at = (BYTE*)0x420150;
+    DWORD old;
+    bool ok = !memcmp(at, "\x53\x55\x56\x8B\xD9\x57\x8B\x7B\x41", 9) && VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old);
+    if (ok) {
+        at[0] = 0xE9; *(int*)(at + 1) = (int)((BYTE*)h_runTasks - (at + 5));
+        VirtualProtect(at, 5, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), at, 5);
+    }
+    shim_log("round: safe ending %s", ok ? "on" : "NOT available");
 }
 
 static LONG WINAPI fault_logger(EXCEPTION_POINTERS* x)
@@ -1486,6 +1630,7 @@ static void install(void)
     };
     int n = 0, total = (int)(sizeof H / sizeof H[0]);
     for (int i = 0; i < total; i++) if (hotpatch(k, H[i].n, H[i].h, H[i].o)) n++;
+    if (GetEnvironmentVariableA("PGA_NET_COPY", NULL, 0) && !hotpatch(k, "CreateMutexA", (void*)h_mutexA, (void**)&o_mutexA)) hotpatch(GetModuleHandleA("kernelbase.dll"), "CreateMutexA", (void*)h_mutexA, (void**)&o_mutexA);
     shim_log("paths: %d of %d file hooks active", n, total);
     struct { const char* n; void* h; void** o; } C[] = {
         { "CopyFileA", (void*)h_cpa, (void**)&o_cpa }, { "CopyFileW", (void*)h_cpw, (void**)&o_cpw },

@@ -251,6 +251,12 @@ static const PrivRegDefault kPgaDefaults[] = {
     { "Gvr\\Plus\\2.0", NULL, NULL },
     { "Gvr\\Plus\\2.0\\Cabinet", "GameRoot", "c:\\PGA_TOUR_GOLF_2006\\Shell\\" },
     { "GVRShell", NULL, NULL },
+    // Left empty by the coin screen, which Free Play skips. World Tour books a sale from them and crashes when they are missing.
+    { "GVRShell\\PGA40", "STG_AccountingLabel", "" },
+    { "GVRShell\\PGA40", "STG_Quanity", "" },
+    { "GVRShell\\PGA40", "STG_IsFreePlay", "" },
+    { "GVRShell\\PGA40", "STG_AmountOverride", "" },
+    { "GVRShell\\PGA40", "STG_NetPrice", "" },
     { "GVRShell\\PGA40", "Path", "c:\\PGA_TOUR_GOLF_2006\\Shell\\" },
     { "GVRShell\\PGA40", "LearnToPlayCourse", "17" },
     { "GVRShell\\PGA40", "RestartGame", "0" },

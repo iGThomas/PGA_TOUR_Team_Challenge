@@ -158,6 +158,10 @@ static bool pause_menu(void)
     return flag && *flag;
 }
 
+// The round's "Enter your name" screen, marked by its own key call (PgaNet.h).
+static volatile DWORD g_nameTime = 0;
+static bool choose_screen(void) { return pause_menu() || (g_nameTime && GetTickCount() - g_nameTime < 300); }
+
 typedef BYTE (__fastcall* BallEvent)(void*, void*);
 static BallEvent o_ballevent;
 
@@ -166,7 +170,7 @@ static BYTE __fastcall h_ballevent(void* self, void* edx)
 {
     static void* who[16]; static LONG seen[16];
     BYTE e = o_ballevent(self, edx);
-    if (!g_pauseEvent || GetTickCount() - g_pauseTime > 250 || !pause_menu()) return e;
+    if (!g_pauseEvent || GetTickCount() - g_pauseTime > 250 || !choose_screen()) return e;
     for (int i = 0; i < 16; i++) {
         if (who[i] && who[i] != self) continue;
         if (who[i] == self && seen[i] == g_pauseSeq) return e;
@@ -178,12 +182,12 @@ static BYTE __fastcall h_ballevent(void* self, void* edx)
 
 static bool on_key(int k, bool down, bool repeat)
 {
-    if (pause_menu()) {
+    if (choose_screen()) {
         int dir = k == VK_DOWN || k == K_WHEELDOWN ? 1 : k == VK_UP || k == K_WHEELUP ? -1 : 0;
         if (dir) {
             if (down) {
                 g_pauseEvent = dir > 0 ? 4 : 0x20; g_pauseTime = GetTickCount(); InterlockedIncrement(&g_pauseSeq);
-                if (g_trace) shim_log("controls: pause menu %s", dir > 0 ? "down" : "up");
+                if (g_trace) shim_log("controls: choose %s", dir > 0 ? "down" : "up");
             }
             return true;
         }
@@ -214,7 +218,7 @@ static LRESULT CALLBACK input_hook(int code, WPARAM remove, LPARAM lp)
         case WM_KEYDOWN: eat = on_key((int)m->wParam, true, (m->lParam & 0x40000000) != 0); break;
         case WM_KEYUP: eat = on_key((int)m->wParam, false, false); break;
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
-            if (!fresh) { if (g_isShell || pause_menu()) { press(B_START, true); g_clickStart = true; } else g_swing = true; }
+            if (!fresh) { if (g_isShell || choose_screen()) { press(B_START, true); g_clickStart = true; } else g_swing = true; }
             eat = g_leftTaken = true; break;
         case WM_LBUTTONUP:
             if (g_clickStart) press(B_START, false);
@@ -334,7 +338,7 @@ static void feed_club(DWORD now)
     // ignores the roll, and its jump filter drops rolls to the left.
     static DWORD last = 0;
     if (now - last < 150) return;
-    if (pause_menu()) g_clubQueue = 0;
+    if (choose_screen()) g_clubQueue = 0;
     LONG q = g_clubQueue;
     if (!q) return;
     int dir = q > 0 ? 1 : -1;
@@ -346,6 +350,8 @@ static void feed_club(DWORD now)
 }
 
 // [Debug] TestBall = "start ms, length ms, right per ms, down per ms; ..." rolls the ball for a test.
+static void feed_autoswing(DWORD now, DWORD dt);
+static volatile bool g_inputOff = false;      // online: another player's turn
 static void feed_test(DWORD now, DWORD dt)
 {
     static char script[400] = ""; static DWORD t0 = 0;
@@ -378,6 +384,7 @@ static void input_board(void)
         for (int b = 0; b < 6; b++) g_held[b].down = false;
         g_swing = false; g_clubQueue = 0;
     }
+    if (g_inputOff) { for (int b = 0; b < 6; b++) g_held[b].down = false; g_swing = false; g_clubQueue = 0; }
     BYTE bits = 0;
     for (int b = 0; b < 6; b++) {
         // The menus report a button held for hundreds of readings as broken, so a press ends there.
@@ -385,6 +392,6 @@ static void input_board(void)
         if (on || (int)(g_held[b].until - now) > 0) bits |= 1 << b;
     }
     g_board[0x18] = bits;
-    if (!g_isShell) { feed_swing(); feed_club(now); feed_test(now, dt); }
+    if (!g_isShell) { feed_swing(); feed_club(now); feed_test(now, dt); feed_autoswing(now, dt); }
     *(DWORD*)(g_board + 0x1C) = now;
 }

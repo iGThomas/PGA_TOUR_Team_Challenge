@@ -12,7 +12,7 @@ if not exist build mkdir build
 
 cl /nologo /LD /MT /EHsc /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fd:build\ ^
    PgaShim\PgaShim.cpp GvrPrivReg\GvrPrivReg.cpp /IGvrPrivReg /IPgaShim ^
-   /link /OUT:build\PgaShim.dll /IMPLIB:build\PgaShim.lib user32.lib advapi32.lib
+   /link /OUT:build\PgaShim.dll /IMPLIB:build\PgaShim.lib user32.lib advapi32.lib ws2_32.lib
 if errorlevel 1 ( echo BUILD FAILED: PgaShim.dll & exit /b 1 )
 
 cl /nologo /MT /EHsc /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fd:build\ PgaLaunch\PgaLaunch.cpp ^

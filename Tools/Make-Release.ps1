@@ -7,7 +7,7 @@ $out = "$repo\dist"
 $stub = "$repo\src\Setup\build\Setup.exe"
 # Keep in step with $ReleaseFiles in Install-PGA-GVR-Portable.ps1.
 $files = 'Install.bat', 'Install-PGA-GVR-Portable.ps1', 'pga_settings.ini', 'Tools\unshield.exe', 'Deploy\PgaLaunch.exe', 'Deploy\PgaShim.dll',
-         'Deploy\GvrSqlite.dll', 'Deploy\PLUSDE.dll', 'Deploy\sqlite3.dll', 'Deploy\game.db',
+         'Deploy\GvrSqlite.dll', 'Deploy\PLUSDE.dll', 'Deploy\sqlite3.dll', 'Deploy\game.db', 'Patches\scenes.txt',
          'Dependencies\DotNet11\dotnetfx.exe', 'Dependencies\DotNet11\NDP1.1sp1-KB867460-X86.exe'
 foreach ($f in $files) { if (!(Test-Path "$repo\$f")) { throw "missing: $f" } }
 if (!(Test-Path $stub)) { throw 'missing: src\Setup\build\Setup.exe (run src\build.cmd)' }

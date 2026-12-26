@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Version = "2026-12-25-pga-portable-0.4"   # 0.3: also runs from the one-file Setup.exe. 0.4: uninstall can be repeated when a file is in use
+$Version = "2026-12-26-pga-portable-0.5"   # 0.5: World Tour, dotnetfx.exe is no longer started. 0.3: also runs from the one-file Setup.exe. 0.4: uninstall can be repeated when a file is in use
 
 $SourceRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SetupFolder = $env:PGA_SETUP_FOLDER     # set by Setup.exe: the folder it was started from (this script then runs from a temporary folder)
@@ -73,7 +73,7 @@ $BothPrograms = @("MFC71.dll", "msvcr71.dll", "msvcp71.dll", "msvcp71d.dll", "ms
 $RoundOnly = @("USBIOExtreme.dll")
 
 $ReleaseFiles = @("Install.bat", $SettingsName, "Tools\unshield.exe", "Deploy\PgaLaunch.exe", "Deploy\PgaShim.dll", "Deploy\GvrSqlite.dll",
-                  "Deploy\PLUSDE.dll", "Deploy\sqlite3.dll", "Deploy\game.db",
+                  "Deploy\PLUSDE.dll", "Deploy\sqlite3.dll", "Deploy\game.db", "Patches\scenes.txt",
                   "Dependencies\DotNet11\dotnetfx.exe", "Dependencies\DotNet11\NDP1.1sp1-KB867460-X86.exe")
 
 function Dismount-OurDiscs {
@@ -418,8 +418,9 @@ class P {
     }
 }
 
-function Expand-Sp1Files($sp1, $work, $dest) {
-    $bytes = [IO.File]::ReadAllBytes($sp1)
+# Both .NET packages are read as archives. The programs themselves are never started.
+function Expand-Package($exe, $cab, $dest) {
+    $bytes = [IO.File]::ReadAllBytes($exe)
     $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)   # one char per byte
     $best = $null; $at = 0
     while (($i = $text.IndexOf("MSCF`0`0`0`0", $at, [StringComparison]::Ordinal)) -ge 0) {
@@ -427,13 +428,15 @@ function Expand-Sp1Files($sp1, $work, $dest) {
         if ($i + $size -le $bytes.Length -and (!$best -or $size -gt $best[1])) { $best = @($i, [int]$size) }
         $at = $i + 4
     }
-    if (!$best) { throw "The .NET 1.1 SP1 package has no cabinet inside - the file is damaged. Unzip the release again." }
-    $cab = Join-Path $work "sp1.cab"
+    $name = Split-Path -Leaf $exe
+    if (!$best) { throw "$name has no cabinet inside - the file is damaged. Unzip the release again." }
     $fs = [IO.File]::Create($cab); try { $fs.Write($bytes, $best[0], $best[1]) } finally { $fs.Close() }
     $p = Start-Process (Join-Path $env:windir "System32\expand.exe") -ArgumentList "-F:* `"$cab`" `"$dest`"" -WindowStyle Hidden -Wait -PassThru
     $n = @(Get-ChildItem -LiteralPath $dest -File).Count
-    if ($p.ExitCode -ne 0 -or $n -lt 50) { throw ".NET 1.1 SP1 files could not be unpacked (expand.exe exit $($p.ExitCode), $n file(s))" }
-    Log ("  SP1: {0} updated file(s) unpacked ({1:N1} MB cabinet)" -f $n, ($best[1] / 1MB))
+    if ($p.ExitCode -ne 0 -or !$n) { throw "$name could not be unpacked (expand.exe exit $($p.ExitCode), $n file(s))" }
+    Remove-Item -LiteralPath $cab -Force
+    Log ("  {0}: {1} file(s) unpacked ({2:N1} MB)" -f $name, $n, ($best[1] / 1MB))
+    return $n
 }
 
 function Update-FromSp1($rt, $files) {
@@ -494,14 +497,14 @@ function Install-PrivateDotNet($root) {
     }
     $w = Join-Path $LogDir "dotnet11"; $adm = Join-Path $LogDir "dotnet11_image"; $sp = Join-Path $LogDir "dotnet11_sp1"
     Reset-Dir $w; Reset-Dir $adm; Reset-Dir $sp                    # never anything left by an earlier run
-    $p = Start-Process $dfx -ArgumentList "/q /c /t:`"$w`"" -Wait -PassThru
-    if (!(Test-Path (Join-Path $w "netfx.msi"))) { throw "dotnetfx.exe could not be unpacked (exit $($p.ExitCode))" }
+    [void](Expand-Package $dfx (Join-Path $LogDir "dotnet11.cab") $w)
+    if (!(Test-Path (Join-Path $w "netfx.msi"))) { throw "dotnetfx.exe does not hold netfx.msi - the file is damaged. Unzip the release again." }
     $p = Start-Process msiexec -ArgumentList "/a `"$w\netfx.msi`" TARGETDIR=`"$adm`" /qn" -Wait -PassThru
     $urt = Get-ChildItem -LiteralPath $adm -Recurse -Filter mscorwks.dll -ErrorAction SilentlyContinue | Select-Object -First 1
     if (!$urt) { throw ".NET 1.1 could not be unpacked to files (msiexec /a exit $($p.ExitCode))" }
     $urt = $urt.DirectoryName
     Log "  unpacked .NET 1.1 ($((Get-Item (Join-Path $urt 'mscorwks.dll')).VersionInfo.FileVersion))"
-    Expand-Sp1Files $sp1 $w $sp
+    if ((Expand-Package $sp1 (Join-Path $LogDir "dotnet11.cab") $sp) -lt 50) { throw "The .NET 1.1 SP1 package is not complete. Unzip the release again." }
 
     $new = "$rt.new"
     Reset-Dir $new
@@ -758,6 +761,34 @@ function Install-Payload($root) {
 }
 
 # ---------------------------------------------------------------- steps repeated by every update
+# Changes a few bytes in two menu screens (Patches\scenes.txt). A file that is not the known original stays as it is.
+function Edit-Scenes($root) {
+    Log "--- menu screens ---"
+    $shell = Join-Path $root "PGA_TOUR_GOLF_2006\Shell"
+    $scenes = @(); $cur = $null
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $SourceRoot "Patches\scenes.txt"))) {
+        if ($line -match '^\s*(#|$)') { continue }
+        if ($line -match '^file (.+) ([0-9a-f]{64}) ([0-9a-f]{64})$') { $cur = @{ File = $Matches[1]; Old = $Matches[2]; New = $Matches[3]; Edits = @() }; $scenes += $cur; continue }
+        $cur.Edits += ,$line.Split(' ')
+    }
+    if ($DryRun) { Log "  would change $($scenes.Count) menu screens"; return }
+    foreach ($s in $scenes) {
+        $path = Join-Path $shell $s.File
+        $have = if (Test-Path -LiteralPath $path) { Get-FileSha256 $path } else { "" }
+        if ($have -eq $s.New) { Log "  $($s.File): already changed"; continue }
+        $from = @($path, "$path.orig") | Where-Object { (Test-Path -LiteralPath $_) -and (Get-FileSha256 $_) -eq $s.Old } | Select-Object -First 1
+        if (!$from) { Warn "  $($s.File) is not the known original and stays as it is. World Tour may not work."; continue }
+        $b = [IO.File]::ReadAllBytes($from)
+        foreach ($e in $s.Edits) {
+            $at = [Convert]::ToInt32($e[0], 16)
+            for ($i = 0; $i -lt $e[1].Length / 2; $i++) { $b[$at + $i] = [Convert]::ToByte($e[1].Substring($i * 2, 2), 16) }
+        }
+        if ($from -eq $path) { Copy-Item -LiteralPath $path -Destination "$path.orig" -Force }
+        [IO.File]::WriteAllBytes($path, $b)
+        if ((Get-FileSha256 $path) -ne $s.New) { Copy-Item -LiteralPath "$path.orig" -Destination $path -Force; throw "$($s.File) could not be changed. The original was put back." }
+        Log "  $($s.File): changed"
+    }
+}
 function Install-ProgramFiles($root) {
     Log "--- launcher, database and settings ---"
     if ($DryRun) { Log "  would copy the launcher, the database files and the settings"; return }
@@ -953,6 +984,7 @@ if (!$Update) {
     Install-Payload $InstallRoot
 }
 Install-ProgramFiles $InstallRoot
+Edit-Scenes $InstallRoot
 Install-PrivateDotNet $InstallRoot
 Install-Fonts $InstallRoot
 Test-Install $InstallRoot

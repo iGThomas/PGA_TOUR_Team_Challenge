@@ -19,18 +19,21 @@ You get the real arcade menus and the 3D golf round. The arcade trackball and bu
 - About 5.5 GB of free space to install. The game takes 3 GB afterwards.
 - The three discs of PGA TOUR Team Challenge 4.0.0, part number 050-0098-01, as ISO files or real discs
 
-The game itself is not included in the download. (Coming Soon)
+The game itself is not included in the download. The three ISO files are preserved on the Internet Archive: [PGA TOUR Team Challenge 4.0.0](https://archive.org/details/pga-tour-team-challenge-4.0.0-game-050-0098-01-d-1_202612).
 
 ## Install
 
-1. Download **`PGA-TOUR-Team-Challenge-<version>-Setup.exe`** from [Releases](../../releases).
-2. Mount the three ISO files: right-click each one > **Mount**. Or leave them in the same folder as the Setup file, and Setup opens them itself.
-3. Double-click the Setup file. Click **Yes** when Windows asks for administrator rights.
-4. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
-5. Pick a folder, for example `C:\Games`. The install takes a few minutes.
-6. Start the game from its desktop shortcut.
+1. Download the three ISO files from the Internet Archive page above.
+2. Download **`PGA-TOUR-Team-Challenge-<version>-Setup.exe`** from [Releases](../../releases).
+3. Mount the three ISO files: right-click each one > **Mount**. Or leave them in the same folder as the Setup file, and Setup opens them itself.
+4. Double-click the Setup file. Click **Yes** when Windows asks for administrator rights.
+5. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+6. Pick a folder, for example `C:\Games`. The install takes a few minutes.
+7. Start the game from its desktop shortcut.
 
 With real discs and one drive, Setup asks for the next disc.
+
+The game needs the old .NET Framework 1.1. Setup puts a copy in the game folder and does not install it into Windows.
 
 ## Update
 
@@ -62,12 +65,16 @@ Your scores and settings are copied to `Documents\PGA_GVR Backup` first.
 
 Difficulty can be changed on the course, golfer and game length screens. It goes from Very Easy to Very Hard.
 
+## World Tour
+
+World Tour is a career on 18-hole courses. Choose **World Tour** in the main menu and type a number of 6 or 7 digits. That number is your player: type the same one next time to continue.
+
+The course list shows your score, your points and how often you played each course. No player card is needed.
+
 ## Known problems
 
 - In rare cases a round starts with a black course behind the scores. Close the round and start it again.
-- Quitting a round from the pause menu ends with an error. Closing it with Alt+F4 works.
-- The leaderboard shown after a hole does not load.
-- Gamepads do not work yet.
+- No gamepad compatibility yet.
 
 ## Settings
 

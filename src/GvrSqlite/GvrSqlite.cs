@@ -930,8 +930,50 @@ namespace GvrSqlite
             s = ReplaceCI(s, "GETDATE()", "datetime('now')");
             // SELECT TOP n -> ... LIMIT n
             s = TopToLimit(s);
+            s = InnerTopToLimit(s);
+            s = UnwrapUnion(s);
             s = SplitNumberKeyword(s);
             return s;
+        }
+
+        // "... IN (SELECT TOP 35 ...)": the inner part gets its own LIMIT (leaderboard after each hole).
+        internal static string InnerTopToLimit(string s)
+        {
+            bool quoted = false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '\'') quoted = !quoted;
+                if (quoted || s[i] != '(' || s.Substring(i + 1).TrimStart().StartsWith("(")) continue;
+                int d = 0, e = i; bool q = false;
+                for (; e < s.Length; e++)
+                {
+                    if (s[e] == '\'') q = !q;
+                    if (q) continue;
+                    if (s[e] == '(') d++;
+                    else if (s[e] == ')' && --d == 0) break;
+                }
+                if (e >= s.Length) return s;
+                string part = s.Substring(i + 1, e - i - 1), done = TopToLimit(part);
+                if (done != part) s = s.Substring(0, i + 1) + done + s.Substring(e);
+            }
+            return s;
+        }
+
+        // "(SELECT ...) UNION (SELECT ...)": SQLite takes no brackets around the parts (World Tour progress).
+        internal static string UnwrapUnion(string s)
+        {
+            if (!s.TrimStart().StartsWith("(") || s.ToUpper().IndexOf("UNION") < 0) return s;
+            System.Text.StringBuilder b = new System.Text.StringBuilder(s.Length);
+            int depth = 0; bool quoted = false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char ch = s[i];
+                if (ch == '\'') quoted = !quoted;
+                if (!quoted && ch == '(' && depth++ == 0) { b.Append(' '); continue; }
+                if (!quoted && ch == ')' && --depth == 0) { b.Append(' '); continue; }
+                b.Append(ch);
+            }
+            return depth == 0 && !quoted ? b.ToString() : s;
         }
 
         // T-SQL accepts a number glued to the next keyword ("CourseNumber=11AND GameType=1").
