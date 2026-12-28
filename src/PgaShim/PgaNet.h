@@ -918,7 +918,7 @@ static void net_start(HMODULE engine)
         shim_log("online: %s, this PC plays golfer %d", g_netOn ? (g_netHost ? "host" : "guest") : "PGA_NET not understood", g_netMe);
     }
     shim_log("controls: name screen %d", net_name_screen());
-    if (!on) return;
+    if (!on) { if (g_testInput) net_keep_running(); return; }
     if (GetEnvironmentVariableA("PGA_NET_LIVE", v, sizeof v)) g_netLive = atoi(v) != 0;
     bool live = vtable_hook("??_7GolferHumanSwing@@6B@", 2, (void*)h_liveUpdate, &o_liveUpdate) && vtable_hook("??_7GolferReplaySwing@@6B@", 2, (void*)h_replayUpdate, &o_replayUpdate);
     if (!live) g_netLive = false;

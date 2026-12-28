@@ -63,7 +63,22 @@ Your scores and settings are copied to `Documents\PGA_GVR Backup` first.
 | Menus: difficulty | right click | `T` |
 | Operator menu | | `O` |
 
+### Trackball
+
+For a trackball that Windows sees as a mouse, set `Mode=trackball` under `[Controls]` in `pga_settings.ini`.
+
+- Roll back, then push forward to swing. No button is held.
+- Roll left or right to change the club.
+- Roll to move in the menus and in the pause menu.
+- Left click is Start. The other buttons are set in the same section.
+
+`TrackballScale` sets the swing speed. `TrackballClubStep` sets how far to roll for one club. Both can be changed while you play, save the file and wait two seconds.
+
 Difficulty can be changed on the course, golfer and game length screens. It goes from Very Easy to Very Hard.
+
+## Courses
+
+**Play Golf** offers all 28 courses on the discs, with the training course and the driving range. The arcade kept 11 of them for World Tour and a monthly bonus.
 
 ## World Tour
 

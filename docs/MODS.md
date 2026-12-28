@@ -17,6 +17,7 @@ The settings named here are in `pga_settings.ini`.
 | Change | Setting |
 |---|---|
 | The mouse replaces the trackball for the swing. | `MouseScale`, `InvertY` |
+| A trackball that Windows sees as a mouse works like on the arcade. | `Mode=trackball`, `TrackballScale`, `TrackballClubStep` |
 | One click of the mouse wheel changes one club. | `ClubUp`, `ClubDown` |
 | The arcade buttons are on the keyboard and mouse. | `[Controls]` |
 | The arrows and the wheel work in the pause menu. | none |
@@ -26,6 +27,7 @@ The settings named here are in `pga_settings.ini`.
 
 | Change | Setting |
 |---|---|
+| Play Golf offers 11 more courses, which the arcade kept for World Tour and a monthly bonus. | none |
 | World Tour can be chosen in the main menu. | none |
 | World Tour starts in Free Play, without coins. | none |
 

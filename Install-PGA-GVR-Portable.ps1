@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Version = "2026-12-26-pga-portable-0.5"   # 0.5: World Tour, dotnetfx.exe is no longer started. 0.3: also runs from the one-file Setup.exe. 0.4: uninstall can be repeated when a file is in use
+$Version = "2026-12-28-pga-portable-0.6"   # 0.6: all courses in Play Golf, trackball mode. 0.5: World Tour, dotnetfx.exe is no longer started. 0.3: also runs from the one-file Setup.exe. 0.4: uninstall can be repeated when a file is in use
 
 $SourceRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SetupFolder = $env:PGA_SETUP_FOLDER     # set by Setup.exe: the folder it was started from (this script then runs from a temporary folder)
@@ -73,7 +73,7 @@ $BothPrograms = @("MFC71.dll", "msvcr71.dll", "msvcp71.dll", "msvcp71d.dll", "ms
 $RoundOnly = @("USBIOExtreme.dll")
 
 $ReleaseFiles = @("Install.bat", $SettingsName, "Tools\unshield.exe", "Deploy\PgaLaunch.exe", "Deploy\PgaShim.dll", "Deploy\GvrSqlite.dll",
-                  "Deploy\PLUSDE.dll", "Deploy\sqlite3.dll", "Deploy\game.db", "Patches\scenes.txt",
+                  "Deploy\PLUSDE.dll", "Deploy\sqlite3.dll", "Deploy\game.db", "Patches\scenes.txt", "Patches\pictures.txt",
                   "Dependencies\DotNet11\dotnetfx.exe", "Dependencies\DotNet11\NDP1.1sp1-KB867460-X86.exe")
 
 function Dismount-OurDiscs {
@@ -273,6 +273,7 @@ function Rebuild-Settings($dst, $tpl) {
         $sk = $sec.ToLower()
         if (!$vals.ContainsKey($sk)) { $vals[$sk] = @{}; $order[$sk] = New-Object System.Collections.ArrayList; [void]$secOrder.Add($sec) }
         $i = $l.IndexOf("="); $k = $l.Substring(0, $i).Trim(); $v = $l.Substring($i + 1).Trim()
+        if ($sk -eq "general" -and $k -eq "Mode") { continue }      # had no effect up to 0.2
         if (!$vals[$sk].ContainsKey($k.ToLower())) { [void]$order[$sk].Add($k) }
         $vals[$sk][$k.ToLower()] = $v
     }
@@ -761,7 +762,7 @@ function Install-Payload($root) {
 }
 
 # ---------------------------------------------------------------- steps repeated by every update
-# Changes a few bytes in two menu screens (Patches\scenes.txt). A file that is not the known original stays as it is.
+# Changes a few bytes in the menu screens (Patches\scenes.txt). A file that is not the known original stays as it is.
 function Edit-Scenes($root) {
     Log "--- menu screens ---"
     $shell = Join-Path $root "PGA_TOUR_GOLF_2006\Shell"
@@ -777,7 +778,7 @@ function Edit-Scenes($root) {
         $have = if (Test-Path -LiteralPath $path) { Get-FileSha256 $path } else { "" }
         if ($have -eq $s.New) { Log "  $($s.File): already changed"; continue }
         $from = @($path, "$path.orig") | Where-Object { (Test-Path -LiteralPath $_) -and (Get-FileSha256 $_) -eq $s.Old } | Select-Object -First 1
-        if (!$from) { Warn "  $($s.File) is not the known original and stays as it is. World Tour may not work."; continue }
+        if (!$from) { Warn "  $($s.File) is not the known original and stays as it is. World Tour or some courses may be missing."; continue }
         $b = [IO.File]::ReadAllBytes($from)
         foreach ($e in $s.Edits) {
             $at = [Convert]::ToInt32($e[0], 16)
@@ -789,6 +790,60 @@ function Edit-Scenes($root) {
         Log "  $($s.File): changed"
     }
 }
+
+# Reads (or, with $new, writes) one rectangle of a picture as blue, green, red bytes.
+function Use-PictureArea($bmp, $area, [byte[]]$new) {
+    $fmt = [Drawing.Imaging.PixelFormat]::Format24bppRgb
+    $d = $bmp.LockBits($area, [Drawing.Imaging.ImageLockMode]::ReadWrite, $fmt)
+    try {
+        $line = $area.Width * 3
+        $b = if ($new) { $new } else { New-Object byte[] ($line * $area.Height) }
+        for ($y = 0; $y -lt $area.Height; $y++) {
+            $row = New-Object IntPtr ($d.Scan0.ToInt64() + $y * $d.Stride)
+            if ($new) { [Runtime.InteropServices.Marshal]::Copy($b, $y * $line, $row, $line) } else { [Runtime.InteropServices.Marshal]::Copy($row, $b, $y * $line, $line) }
+        }
+    } finally { $bmp.UnlockBits($d) }
+    return ,$b
+}
+
+# Takes an outdated text out of the course pictures (Patches\pictures.txt). A problem here never stops the install.
+function Edit-Pictures($root) {
+    Log "--- course pictures ---"
+    $shell = Join-Path $root "PGA_TOUR_GOLF_2006\Shell"
+    $list = @([IO.File]::ReadAllLines((Join-Path $SourceRoot "Patches\pictures.txt")) | Where-Object { $_ -match '^picture ' })
+    if ($DryRun) { Log "  would change $($list.Count) pictures"; return }
+    Add-Type -AssemblyName System.Drawing
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $changed = 0; $had = 0
+    foreach ($line in $list) {
+        $f = $line.Split(' ')
+        $path = Join-Path $shell $f[1]
+        $bmp = $null; $ms = $null
+        try {
+            $ms = New-Object IO.MemoryStream (,[IO.File]::ReadAllBytes($path))
+            $bmp = New-Object Drawing.Bitmap $ms
+            $area = New-Object Drawing.Rectangle ([int]$f[2]), ([int]$f[3]), ([int]$f[4]), ([int]$f[5])
+            $b = Use-PictureArea $bmp $area
+            $have = [BitConverter]::ToString($sha.ComputeHash($b)).Replace("-", "").ToLower()
+            if ($have -eq $f[7]) { $had++; continue }
+            if ($have -ne $f[6]) { Warn "  $($f[1]) is not the known original and stays as it is."; continue }
+            $z = New-Object IO.Compression.DeflateStream ((New-Object IO.MemoryStream (,[Convert]::FromBase64String($f[8]))), [IO.Compression.CompressionMode]::Decompress)
+            $x = New-Object byte[] $b.Length
+            $n = 0; while ($n -lt $x.Length) { $got = $z.Read($x, $n, $x.Length - $n); if ($got -le 0) { break }; $n += $got }
+            for ($i = 0; $i -lt $b.Length; $i++) { if ($x[$i]) { $b[$i] = $b[$i] -bxor $x[$i] } }
+            if ([BitConverter]::ToString($sha.ComputeHash($b)).Replace("-", "").ToLower() -ne $f[7]) { Warn "  $($f[1]) could not be changed and stays as it is."; continue }
+            [void](Use-PictureArea $bmp $area $b)
+            $out = New-Object IO.MemoryStream
+            $bmp.Save($out, [Drawing.Imaging.ImageFormat]::Png)
+            if (!(Test-Path -LiteralPath "$path.orig")) { Copy-Item -LiteralPath $path -Destination "$path.orig" }
+            [IO.File]::WriteAllBytes($path, $out.ToArray())
+            $changed++
+        } catch { Warn "  $($f[1]): $($_.Exception.Message)" }
+        finally { if ($bmp) { $bmp.Dispose() }; if ($ms) { $ms.Dispose() } }
+    }
+    Log "  $changed changed, $had already changed, of $($list.Count)"
+}
+
 function Install-ProgramFiles($root) {
     Log "--- launcher, database and settings ---"
     if ($DryRun) { Log "  would copy the launcher, the database files and the settings"; return }
@@ -985,6 +1040,7 @@ if (!$Update) {
 }
 Install-ProgramFiles $InstallRoot
 Edit-Scenes $InstallRoot
+Edit-Pictures $InstallRoot
 Install-PrivateDotNet $InstallRoot
 Install-Fonts $InstallRoot
 Test-Install $InstallRoot

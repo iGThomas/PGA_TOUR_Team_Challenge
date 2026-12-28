@@ -12,6 +12,9 @@ enum { K_WHEELUP = 0x100, K_WHEELDOWN = 0x101, K_COUNT = 0x102 };
 
 static int  g_mouseScale = 4, g_menuStep = 100;
 static bool g_invertY = false, g_testInput = false;
+static bool g_trackball = false;                   // [Controls] Mode = trackball: the ball always counts, no button to hold
+static double g_ballScale = 4;
+static int  g_clubStep = 60;
 static int  g_keyAction[K_COUNT];                  // key -> B_ / V_ value
 
 struct Held { volatile bool down; volatile DWORD since, until; };
@@ -38,11 +41,23 @@ static int key_code(const char* n)
     static const struct { const char* n; int k; } T[] = {
         { "enter", VK_RETURN }, { "backspace", VK_BACK }, { "space", VK_SPACE }, { "tab", VK_TAB }, { "esc", VK_ESCAPE },
         { "left", VK_LEFT }, { "right", VK_RIGHT }, { "up", VK_UP }, { "down", VK_DOWN },
-        { "rightclick", VK_RBUTTON }, { "middleclick", VK_MBUTTON }, { "wheelup", K_WHEELUP }, { "wheeldown", K_WHEELDOWN } };
+        { "rightclick", VK_RBUTTON }, { "middleclick", VK_MBUTTON }, { "wheelup", K_WHEELUP }, { "wheeldown", K_WHEELDOWN },
+        { "leftclick", VK_LBUTTON }, { "button4", VK_XBUTTON1 }, { "button5", VK_XBUTTON2 },
+        { "ctrl", VK_CONTROL }, { "shift", VK_SHIFT }, { "alt", VK_MENU } };
     for (int i = 0; i < (int)(sizeof T / sizeof T[0]); i++) if (!_stricmp(n, T[i].n)) return T[i].k;
     if (n[0] && !n[1] && isalnum((BYTE)n[0])) return toupper((BYTE)n[0]);
     if ((n[0] == 'f' || n[0] == 'F') && atoi(n + 1) >= 1 && atoi(n + 1) <= 12) return VK_F1 + atoi(n + 1) - 1;
     return 0;
+}
+
+static void load_scales(const char* ini)
+{
+    char v[24];
+    g_mouseScale = GetPrivateProfileIntA("Controls", "MouseScale", 4, ini);
+    GetPrivateProfileStringA("Controls", "TrackballScale", "4", v, sizeof v, ini);
+    double d = atof(v);
+    g_ballScale = d >= 0.05 && d <= 100 ? d : 4;
+    g_clubStep = max(5, (int)GetPrivateProfileIntA("Controls", "TrackballClubStep", 60, ini));
 }
 
 static void input_load(const char* ini)
@@ -60,7 +75,13 @@ static void input_load(const char* ini)
             if (k) g_keyAction[k] = T[i].action; else shim_log("controls: unknown key '%s' for %s", p, T[i].name);
         }
     }
-    g_mouseScale = GetPrivateProfileIntA("Controls", "MouseScale", 4, ini);
+    char mode[16];
+    GetPrivateProfileStringA("Controls", "Mode", "mouse", mode, sizeof mode, ini);
+    g_trackball = !_stricmp(mode, "trackball");
+    if (!g_trackball && _stricmp(mode, "mouse")) shim_log("controls: unknown Mode '%s', using mouse", mode);
+    if (!g_trackball) g_keyAction[VK_LBUTTON] = 0;                    // the left button is the swing
+    else if (!g_keyAction[VK_LBUTTON]) g_keyAction[VK_LBUTTON] = B_START;
+    load_scales(ini);
     g_menuStep = max(5, (int)GetPrivateProfileIntA("Controls", "MenuMouseStep", 100, ini));
     g_invertY = ini_bool("Controls", "InvertY", false, ini);
     g_testInput = ini_bool("Debug", "TestInput", false, ini);
@@ -123,21 +144,30 @@ static int menu_delta(int axis)
     return r;
 }
 
-static void menu_mouse(POINT p)
+// Adds up a movement and returns the arrow key it stands for, or 0.
+static int roll_step(int dx, int dy)
 {
-    static POINT last; static int x, y; static bool have = false; static DWORD lastStep = 0, lastMove = 0;
+    static int x, y; static DWORD lastStep = 0, lastMove = 0;
     DWORD now = GetTickCount();
-    int dx = p.x - last.x, dy = p.y - last.y;
-    last = p;
-    if (!have || abs(dx) > 300 || abs(dy) > 300) { have = true; x = y = 0; return; }   // pointer came back in
     // At most four steps a second, and a pause starts a new gesture: a quick flick is one step.
     if (now - lastMove > 200) x = y = 0;
     lastMove = now;
-    if (now - lastStep < 250) { x = y = 0; return; }
+    if (now - lastStep < 250) { x = y = 0; return 0; }
     x += dx; y += dy;
-    if (abs(x) < g_menuStep && abs(y) < g_menuStep) return;
-    menu_step(abs(x) > abs(y) ? (x > 0 ? VK_RIGHT : VK_LEFT) : (y > 0 ? VK_DOWN : VK_UP));
+    if (abs(x) < g_menuStep && abs(y) < g_menuStep) return 0;
+    int vk = abs(x) > abs(y) ? (x > 0 ? VK_RIGHT : VK_LEFT) : (y > 0 ? VK_DOWN : VK_UP);
     x = y = 0; lastStep = now;
+    return vk;
+}
+
+static void menu_mouse(POINT p)
+{
+    static POINT last; static bool have = false;
+    int dx = p.x - last.x, dy = p.y - last.y;
+    last = p;
+    if (!have || abs(dx) > 300 || abs(dy) > 300) { have = true; return; }   // pointer came back in
+    int vk = roll_step(dx, dy);
+    if (vk) menu_step(vk);
 }
 
 // The round's pause menu: Engine.dll exports the flag that says it is open.
@@ -217,10 +247,16 @@ static LRESULT CALLBACK input_hook(int code, WPARAM remove, LPARAM lp)
         switch (m->message) {
         case WM_KEYDOWN: eat = on_key((int)m->wParam, true, (m->lParam & 0x40000000) != 0); break;
         case WM_KEYUP: eat = on_key((int)m->wParam, false, false); break;
+        case WM_SYSKEYDOWN: if (m->wParam == VK_MENU && g_keyAction[VK_MENU]) eat = on_key(VK_MENU, true, (m->lParam & 0x40000000) != 0); break;
+        case WM_SYSKEYUP: if (m->wParam == VK_MENU && g_keyAction[VK_MENU]) eat = on_key(VK_MENU, false, false); break;
+        case WM_XBUTTONDOWN: case WM_XBUTTONDBLCLK: eat = on_key(HIWORD(m->wParam) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2, true, false); break;
+        case WM_XBUTTONUP: eat = on_key(HIWORD(m->wParam) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2, false, false); break;
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
+            if (g_trackball) { if (!fresh) on_key(VK_LBUTTON, true, false); eat = g_leftTaken = true; break; }
             if (!fresh) { if (g_isShell || choose_screen()) { press(B_START, true); g_clickStart = true; } else g_swing = true; }
             eat = g_leftTaken = true; break;
         case WM_LBUTTONUP:
+            if (g_trackball) { if (g_leftTaken) on_key(VK_LBUTTON, false, false); eat = g_leftTaken; g_leftTaken = false; break; }
             if (g_clickStart) press(B_START, false);
             g_clickStart = false;
             g_swing = false; eat = g_leftTaken; g_leftTaken = false; break;
@@ -237,7 +273,7 @@ static LRESULT CALLBACK input_hook(int code, WPARAM remove, LPARAM lp)
             turned += part;
             if (abs(turned) >= WHEEL_DELTA) { on_key(turned > 0 ? K_WHEELUP : K_WHEELDOWN, true, false); turned = 0; }
             eat = true; break; }
-        case WM_MOUSEMOVE: if (g_isShell && (g_testInput || game_has_focus())) menu_mouse(m->pt); break;
+        case WM_MOUSEMOVE: if (g_isShell && !g_trackball && (g_testInput || game_has_focus())) menu_mouse(m->pt); break;
         }
         if (eat) m->message = WM_NULL;
     }
@@ -314,6 +350,106 @@ static void move_ball(int right, int down)
     *(WORD*)(g_board + 2) = (WORD)(*(WORD*)(g_board + 2) - (g_invertY ? -down : down));
 }
 
+static volatile bool g_inputOff = false;      // online: another player's turn
+
+// ---- [Controls] Mode = trackball
+// The movement comes straight from the device (raw input), so the pointer speed and acceleration of Windows
+// and the edges of the screen have no effect. A thread of its own collects it, input_board hands it on.
+static volatile LONG g_rawX = 0, g_rawY = 0;
+
+static LRESULT CALLBACK raw_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m == WM_INPUT) {
+        RAWINPUT r; UINT n = sizeof r;
+        if (GetRawInputData((HRAWINPUT)l, RID_INPUT, &r, &n, sizeof(RAWINPUTHEADER)) != (UINT)-1 && r.header.dwType == RIM_TYPEMOUSE) {
+            static LONG ax, ay; static bool have = false;
+            LONG x = r.data.mouse.lLastX, y = r.data.mouse.lLastY;
+            if (r.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) {          // virtual machines: positions from 0 to 65535
+                LONG px = MulDiv(x, GetSystemMetrics(SM_CXSCREEN), 65535), py = MulDiv(y, GetSystemMetrics(SM_CYSCREEN), 65535);
+                x = have ? px - ax : 0; y = have ? py - ay : 0; ax = px; ay = py; have = true;
+            }
+            InterlockedExchangeAdd(&g_rawX, x); InterlockedExchangeAdd(&g_rawY, y);
+        }
+    }
+    return DefWindowProcA(h, m, w, l);
+}
+
+static DWORD WINAPI raw_thread(void*)
+{
+    WNDCLASSA c; memset(&c, 0, sizeof c);
+    c.lpfnWndProc = raw_proc; c.hInstance = GetModuleHandleA(NULL); c.lpszClassName = "PgaTrackball";
+    RegisterClassA(&c);
+    HWND h = CreateWindowA(c.lpszClassName, "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, c.hInstance, NULL);
+    RAWINPUTDEVICE d = { 1, 2, RIDEV_INPUTSINK, h };                   // every mouse and trackball
+    BOOL ok = h && RegisterRawInputDevices(&d, 1, sizeof d);
+    shim_log("controls: trackball mode %s, scale %.2f", ok ? "on" : "NOT available", g_ballScale);
+    MSG m;
+    while (GetMessageA(&m, NULL, 0, 0) > 0) DispatchMessageA(&m);
+    return 0;
+}
+
+// The pointer has no use here. It waits in the lower right corner, so a click never lands on another screen.
+static void park_pointer(bool focus)
+{
+    static bool parked = false; static DWORD next = 0;
+    if (!focus) { if (parked) ClipCursor(NULL); parked = false; return; }
+    DWORD now = GetTickCount();
+    if (!g_borderless || g_testInput || (int)(now - next) < 0) return;
+    next = now + 300;
+    RECT r;
+    if (!GetWindowRect(GetForegroundWindow(), &r) || r.right - r.left < 200) return;
+    RECT c = { r.right - 3, r.bottom - 3, r.right - 1, r.bottom - 1 };
+    ClipCursor(&c); parked = true;
+}
+
+// A roll is either a club change (sideways) or a swing (back and forward). The first few counts decide.
+// After pulling back the player may wait before the push, so a swing then stays a swing for longer.
+static void ball_input(int dx, int dy)
+{
+    enum { NONE, CLUB, SWING };
+    static int kind = NONE, x = 0, y = 0, back = 0; static DWORD last = 0;
+    static double fx = 0, fy = 0;
+    if (!dx && !dy) return;
+    DWORD now = GetTickCount(), quiet = now - last;
+    last = now;
+    if (g_isShell || choose_screen()) {
+        int vk = roll_step(dx, dy);
+        if (vk && g_isShell) menu_step(vk);
+        else if (vk == VK_UP || vk == VK_DOWN) on_key(vk, true, false);
+        kind = NONE; x = y = back = 0; fx = fy = 0;
+        return;
+    }
+    if (quiet > (DWORD)(kind == SWING && back > 0 ? 2500 : 300)) { kind = NONE; x = y = back = 0; fx = fy = 0; }
+    if (kind != SWING) {
+        x += dx; y += dy;
+        if (abs(x) < 12 && abs(y) < 12) return;
+        if (abs(y) * 3 >= abs(x) * 2) { kind = SWING; dx = x; dy = y; }      // up to 56 degrees off straight
+        else {
+            kind = CLUB;
+            while (abs(x) >= g_clubStep) { press(x > 0 ? V_CLUBUP : V_CLUBDOWN, true); x += x > 0 ? -g_clubStep : g_clubStep; y = 0; }
+            return;
+        }
+    }
+    int toward = g_invertY ? -dy : dy;
+    back = toward > 0 ? back + toward : 0;
+    fx += dx * g_ballScale; fy += dy * g_ballScale;
+    int mx = (int)fx, my = (int)fy;
+    fx -= mx; fy -= my;
+    if (mx || my) move_ball(mx, my);
+}
+
+static void feed_trackball(void)
+{
+    static bool started = false;
+    if (!started) { started = true; CloseHandle(CreateThread(NULL, 0, raw_thread, NULL, 0, NULL)); }
+    bool focus = game_has_focus();
+    int x = InterlockedExchange(&g_rawX, 0), y = InterlockedExchange(&g_rawY, 0);
+    static LONG seen = 0; static bool first = false;        // the log shows whether the ball arrives at all
+    if (!first && (seen += labs(x) + labs(y)) > 200) { first = true; shim_log("controls: the ball moves"); }
+    park_pointer(focus);
+    if (focus && !g_inputOff && !g_testInput) ball_input(x, y);
+}
+
 static void feed_swing(void)
 {
     static bool held = false;
@@ -351,7 +487,6 @@ static void feed_club(DWORD now)
 
 // [Debug] TestBall = "start ms, length ms, right per ms, down per ms; ..." rolls the ball for a test.
 static void feed_autoswing(DWORD now, DWORD dt);
-static volatile bool g_inputOff = false;      // online: another player's turn
 static void feed_test(DWORD now, DWORD dt)
 {
     static char script[400] = ""; static DWORD t0 = 0;
@@ -362,7 +497,7 @@ static void feed_test(DWORD now, DWORD dt)
     }
     for (const char* p = script; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : NULL) {
         int s, n, x, y;
-        if (sscanf(p, "%d,%d,%d,%d", &s, &n, &x, &y) == 4 && (int)(now - t0) >= s && (int)(now - t0) < s + n) move_ball(x * (int)dt, y * (int)dt);
+        if (sscanf(p, "%d,%d,%d,%d", &s, &n, &x, &y) == 4 && (int)(now - t0) >= s && (int)(now - t0) < s + n) { if (g_trackball) ball_input(x * (int)dt, y * (int)dt); else move_ball(x * (int)dt, y * (int)dt); }
     }
 }
 
@@ -376,7 +511,7 @@ static void input_board(void)
     static DWORD nextRead = 0;                 // MouseScale can be changed while playing
     if ((int)(now - nextRead) >= 0) {
         char ini[MAX_PATH]; _snprintf(ini, sizeof ini, "%s\\pga_settings.ini", g_root);
-        g_mouseScale = GetPrivateProfileIntA("Controls", "MouseScale", 4, ini);
+        load_scales(ini);
         nextRead = now + 2000;
     }
     if (!g_testInput && !game_has_focus()) {
@@ -392,6 +527,8 @@ static void input_board(void)
         if (on || (int)(g_held[b].until - now) > 0) bits |= 1 << b;
     }
     g_board[0x18] = bits;
-    if (!g_isShell) { feed_swing(); feed_club(now); feed_test(now, dt); feed_autoswing(now, dt); }
+    if (g_trackball) feed_trackball();
+    if (g_isShell && g_trackball) feed_test(now, dt);
+    if (!g_isShell) { if (!g_trackball) feed_swing(); feed_club(now); feed_test(now, dt); feed_autoswing(now, dt); }
     *(DWORD*)(g_board + 0x1C) = now;
 }
