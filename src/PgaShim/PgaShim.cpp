@@ -365,6 +365,7 @@ static void place_window(HWND w, BYTE* pp)
     int cw = *(int*)pp, ch = *(int*)(pp + 4);
     if (cw <= 0 || ch <= 0) return;
     if (g_borderless) {
+        if (cw * 3 > ch * 4 && g_resW) { cw = g_resW; ch = g_resH; }      // HDPatch: the exact shape, without rounding
         MONITORINFO mi = { sizeof mi };
         GetMonitorInfoA(MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY), &mi);
         int mw = mi.rcMonitor.right - mi.rcMonitor.left, mh = mi.rcMonitor.bottom - mi.rcMonitor.top;
@@ -629,18 +630,31 @@ static HRESULT __fastcall h_dxpresent(void* self, void* edx, const RECT* a, cons
 }
 
 
+#include "PgaHd.h"
+
 static void load_resolution(const char* ini)
 {
     char v[32];
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    GetPrivateProfileStringA("Display", "HDPatch", "true", v, sizeof v, ini);
+    g_hd = !g_isShell && g_windowed && (!_stricmp(v, "true") || !strcmp(v, "1"));
     GetPrivateProfileStringA("Display", "Resolution", "auto", v, sizeof v, ini);
-    if (!_stricmp(v, "auto")) {                  // the largest 4:3 picture that fits the screen
-        int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
-        if (w * 3 > h * 4) w = h * 4 / 3; else h = w * 3 / 4;
-        g_resW = w & ~7; g_resH = h & ~1;
+    if (!_stricmp(v, "auto")) {                  // the whole screen, or the largest 4:3 picture that fits it
+        int w = sw, h = sh;
+        if (!g_hd) { if (w * 3 > h * 4) w = h * 4 / 3; else h = w * 3 / 4; }
+        g_resW = g_hd ? w & ~1 : w & ~7; g_resH = h & ~1;
     } else if (sscanf(v, "%dx%d", &g_resW, &g_resH) != 2 || g_resW < 640 || g_resH < 480 || g_resW > 8192 || g_resH > 8192) {
         shim_log("display: Resolution '%s' not understood, using 800x600", v);
         g_resW = g_resH = 0;
     }
+    if (!g_hd) return;
+    if (!g_resW || g_resW * 3 <= g_resH * 4) {   // 4:3 or narrower: the original layout fits
+        g_hd = false;
+        if (g_resW * 3 < g_resH * 4) g_resH = (g_resW * 3 / 4) & ~1;
+        return;
+    }
+    int hud = GetPrivateProfileIntA("Display", "HudSize", 100, ini);
+    hd_base(g_resW, g_resH, 600 * 100 / max(50, min(100, hud)));
 }
 
 static void hook_dx_present(HMODULE dx)
@@ -700,15 +714,15 @@ static HRESULT STDMETHODCALLTYPE h_createdev(void* d3d, UINT ad, DWORD type, HWN
     HWND w = pp && *(HWND*)(pp + 28) ? *(HWND*)(pp + 28) : focus;
     place_window(w, pp);
     if (g_trace && w && !o_wndproc) o_wndproc = (WNDPROC)SetWindowLongPtrA(w, GWLP_WNDPROC, (LONG_PTR)h_wndproc);
-    g_scaling = g_windowed && g_resW && pp && *(int*)pp == 800 && *(int*)(pp + 4) == 600 && (g_resW != 800 || g_resH != 600);
-    if (g_scaling) { *(int*)pp = g_resW; *(int*)(pp + 4) = g_resH; g_sx = g_resW / 800.0f; g_sy = g_resH / 600.0f; }
+    g_scaling = g_windowed && g_resW && pp && *(int*)pp == g_baseW && *(int*)(pp + 4) == g_baseH && (g_hd || g_resW != g_baseW || g_resH != g_baseH);   // HDPatch also needs the drawing hooks at the same size
+    if (g_scaling) { *(int*)pp = g_resW; *(int*)(pp + 4) = g_resH; g_sx = g_resW / (float)g_baseW; g_sy = g_resH / (float)g_baseH; }
     HRESULT r = o_createdev(d3d, ad, type, focus, flags, pp, out);
     shim_log("d3d9: CreateDevice %dx%d fmt %lu windowed %lu flags 0x%lx = 0x%08lx", pp ? *(int*)pp : 0, pp ? *(int*)(pp + 4) : 0,
              pp ? *(DWORD*)(pp + 8) : 0, pp ? *(DWORD*)(pp + 32) : 0, flags, r);
     if (pp) shim_log("d3d9: back buffers %lu, multisample %lu, swap effect %lu, present flags 0x%lx, interval 0x%lx, adapter %u",
                      *(DWORD*)(pp + 12), *(DWORD*)(pp + 16), *(DWORD*)(pp + 24), *(DWORD*)(pp + 44), *(DWORD*)(pp + 52), ad);
     if (g_scaling) {
-        *(int*)pp = 800; *(int*)(pp + 4) = 600;                    // the engine reads its size back from here
+        *(int*)pp = g_baseW; *(int*)(pp + 4) = g_baseH;                    // the engine reads its size back from here
         if (r >= 0 && out && *out) scale_device(*out);
     }
     if (r >= 0 && out && *out) {
@@ -718,11 +732,22 @@ static HRESULT STDMETHODCALLTYPE h_createdev(void* d3d, UINT ad, DWORD type, HWN
     return r;
 }
 
+// The engine refuses a size that is not in the screen's list. Its own 800x600 entry becomes the wide size.
+typedef HRESULT (STDMETHODCALLTYPE* EnumModes)(void*, UINT, DWORD, UINT, DWORD*);
+static EnumModes o_enummodes;
+static HRESULT STDMETHODCALLTYPE h_enummodes(void* d3d, UINT ad, DWORD fmt, UINT n, DWORD* m)
+{
+    HRESULT r = o_enummodes(d3d, ad, fmt, n, m);
+    if (r >= 0 && m && m[0] == 800 && m[1] == 600) { m[0] = g_baseW; m[1] = g_baseH; }
+    return r;
+}
+
 static void* WINAPI h_d3dcreate(UINT v)
 {
     void* d = o_d3dcreate(v);
     shim_log("d3d9: Direct3DCreate9(%u) = %p", v, d);
     if (d) patch_vtable(d, 16, (void*)h_createdev, (void**)&o_createdev);
+    if (d && g_hd) patch_vtable(d, 7, (void*)h_enummodes, (void**)&o_enummodes);
     return d;
 }
 
@@ -1280,6 +1305,10 @@ static void after_load(void)
                     (void*)h_gettex, (void**)&o_gettex))
                 shim_log("trace: texture lookup not hooked");
         }
+    }
+    if (g_hd) {
+        HMODULE e = GetModuleHandleA("Engine.dll"), dx = GetModuleHandleA("DXWrap.dll");
+        if (e && dx) hd_install(e, dx);
     }
     if (!dxDone) {
         HMODULE dx = GetModuleHandleA("DXWrap.dll");

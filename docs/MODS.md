@@ -9,8 +9,10 @@ The settings named here are in `pga_settings.ini`.
 | The menus and the round fill the screen without changing the Windows resolution. | `Mode` |
 | The texts in the menus grow with the picture. | `Mode` |
 | The round is drawn at the height of your screen. The arcade draws it at 800x600. | `Resolution` |
+| The round uses the whole wide screen and shows more of the course. Nothing is stretched. | `HDPatch` |
+| The scores, the map and the clubs sit at the edges of the wide screen and can be made smaller. | `HudSize` |
 | The scores, the hole map and the pause menu are enlarged with the picture. | `Resolution` |
-| The picture can fill a wide screen. | `Stretch` |
+| The menus can be stretched over a wide screen. | `Stretch` |
 
 ## Controls
 
@@ -22,6 +24,7 @@ The settings named here are in `pga_settings.ini`.
 | The arcade buttons are on the keyboard and mouse. | `[Controls]` |
 | The arrows and the wheel work in the pause menu. | none |
 | `Esc` goes back in the menus. | none |
+| One key can close the round and the menus at once. | `Quit` |
 
 ## Game modes
 

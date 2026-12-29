@@ -72,7 +72,7 @@ For a trackball that Windows sees as a mouse, set `Mode=trackball` under `[Contr
 - Roll to move in the menus and in the pause menu.
 - Left click is Start. The other buttons are set in the same section.
 
-`TrackballScale` sets the swing speed. `TrackballClubStep` sets how far to roll for one club. Both can be changed while you play, save the file and wait two seconds.
+`TrackballScale` sets the swing speed. Start with `0.3` for a large arcade trackball. `TrackballClubStep` sets how far to roll for one club. Both can be changed while you play, save the file and wait two seconds.
 
 Difficulty can be changed on the course, golfer and game length screens. It goes from Very Easy to Very Hard.
 
@@ -98,10 +98,13 @@ All settings are in `pga_settings.ini` in the install folder. Each one has a sho
 | Setting | What it does |
 |---|---|
 | `Mode` | `borderless` fills the screen. `window` gives a small window. |
-| `Resolution` | `auto` is as sharp as the screen allows. `800x600` is the arcade original. |
-| `Stretch` | `true` fills a wide screen. `false` keeps the 4:3 shape with black bars. |
+| `HDPatch` | `true` plays the round on the whole wide screen. `false` keeps the arcade's 4:3 shape. |
+| `HudSize` | Size of the scores, map and clubs with `HDPatch`. `100` is the arcade size, `56` is small. |
+| `Resolution` | `auto` is as sharp as the screen allows. `800x600` is the arcade original, also in shape. |
+| `Stretch` | `true` stretches the menus over a wide screen. `false` keeps black bars at the sides. |
 | `MouseScale` | Swing sensitivity. Higher is faster. |
 | `InvertY` | `true` reverses the swing direction. |
+| `Quit` | A key that closes the round and the menus at once, for example `Quit=esc`. Empty by default. |
 | `[Controls]` | The key or mouse button for each action. |
 
 ## Source code

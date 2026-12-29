@@ -7,7 +7,7 @@
 #pragma once
 
 enum { B_SHOT = 0x01, B_LEFT = 0x02, B_FLY = 0x04, B_START = 0x08, B_RIGHT = 0x10, B_OPER = 0x20,
-       V_CLUBUP = 0x100, V_CLUBDOWN = 0x200 };
+       V_CLUBUP = 0x100, V_CLUBDOWN = 0x200, V_QUIT = 0x201 };
 enum { K_WHEELUP = 0x100, K_WHEELDOWN = 0x101, K_COUNT = 0x102 };
 
 static int  g_mouseScale = 4, g_menuStep = 100;
@@ -66,7 +66,7 @@ static void input_load(const char* ini)
     static const struct { const char* name; const char* def; int action; } T[] = {
         { "Start", "enter", B_START }, { "ShotType", "t, rightclick", B_SHOT }, { "FlyOver", "f, backspace", B_FLY },
         { "AimLeft", "left", B_LEFT }, { "AimRight", "right", B_RIGHT },
-        { "ClubUp", "up, wheelup", V_CLUBUP }, { "ClubDown", "down, wheeldown", V_CLUBDOWN }, { "Operator", "o", B_OPER } };
+        { "ClubUp", "up, wheelup", V_CLUBUP }, { "ClubDown", "down, wheeldown", V_CLUBDOWN }, { "Operator", "o", B_OPER }, { "Quit", "", V_QUIT } };
     for (int i = 0; i < (int)(sizeof T / sizeof T[0]); i++) {
         char v[200];
         GetPrivateProfileStringA("Controls", T[i].name, T[i].def, v, sizeof v, ini);
@@ -108,6 +108,30 @@ static void press(int action, bool down)
         if (down && !g_held[b].down) { g_held[b].since = now; g_held[b].until = now + 120; if (g_trace) shim_log("controls: button 0x%02x", action); }
         g_held[b].down = down;
     }
+}
+
+// [Controls] Quit: closes the round and the menus of this install, the same way as their X button.
+static BOOL CALLBACK close_ours(HWND w, LPARAM)
+{
+    DWORD pid = 0; char path[MAX_PATH] = ""; DWORD n = sizeof path;
+    if (!IsWindowVisible(w) || !GetWindowThreadProcessId(w, &pid) || (!g_isShell && pid == GetCurrentProcessId())) return TRUE;
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p) return TRUE;
+    bool ours = QueryFullProcessImageNameA(p, 0, path, &n) && !_strnicmp(path, g_root, strlen(g_root)) && path[strlen(g_root)] == '\\';
+    CloseHandle(p);
+    const char* exe = strrchr(path, '\\');
+    if (ours && exe && (!_stricmp(exe + 1, "AMPlayer.exe") || !_stricmp(exe + 1, "PGA_TOUR_GOLF_2006.exe"))) PostMessageA(w, WM_CLOSE, 0, 0);
+    return TRUE;
+}
+
+static DWORD WINAPI quit_all(void*)
+{
+    EnumWindows(close_ours, 0);
+    if (!g_isShell) TerminateProcess(GetCurrentProcess(), 0);    // the round's own way out ends in an access error, and nothing is left to save
+    Sleep(8000);
+    shim_log("quit: still running after 8 seconds, ending the program");
+    TerminateProcess(GetCurrentProcess(), 0);
+    return 0;
 }
 
 static void menu_step(int vk)
@@ -231,6 +255,11 @@ static bool on_key(int k, bool down, bool repeat)
     // The menus run in a media player with its own shortcuts: Esc leaves full screen, F2 to F11 and
     // Ctrl+O / P / R open its own functions. None of them may reach it. Alt+F4 is not affected.
     if (!a) return g_isShell && (k == VK_ESCAPE || (k >= VK_F1 && k <= VK_F12) || (isalpha(k) && GetKeyState(VK_CONTROL) < 0));
+    if (a == V_QUIT) {
+        static LONG once = 0;
+        if (down && !repeat && !InterlockedExchange(&once, 1)) { shim_log("quit: the Quit key was pressed"); CloseHandle(CreateThread(NULL, 0, quit_all, NULL, 0, NULL)); }
+        return true;
+    }
     if (!(down && repeat && a < 0x100)) press(a, down);
     return true;
 }

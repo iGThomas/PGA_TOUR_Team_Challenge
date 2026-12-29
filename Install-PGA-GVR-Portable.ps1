@@ -28,7 +28,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Version = "2026-12-28-pga-portable-0.6"   # 0.6: all courses in Play Golf, trackball mode. 0.5: World Tour, dotnetfx.exe is no longer started. 0.3: also runs from the one-file Setup.exe. 0.4: uninstall can be repeated when a file is in use
+$Version = "2026-12-29-pga-portable-0.7"   # 0.7: wide picture (HDPatch), quit key. 0.6: all courses in Play Golf, trackball mode. 0.5: World Tour, dotnetfx.exe is no longer started. 0.3: also runs from the one-file Setup.exe. 0.4: uninstall can be repeated when a file is in use
 
 $SourceRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SetupFolder = $env:PGA_SETUP_FOLDER     # set by Setup.exe: the folder it was started from (this script then runs from a temporary folder)

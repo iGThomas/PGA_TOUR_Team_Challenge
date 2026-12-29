@@ -1,5 +1,5 @@
 // [Display] Resolution. The round is built for 800x600: its HUD, texts and pause menu use fixed pixel
-// positions. The engine keeps working in 800x600 and the picture is enlarged between the engine and
+// positions. The engine keeps working in 800x600 (or the wide size of PgaHd.h) and the picture is enlarged between the engine and
 // Direct3D: the back buffer and its depth buffer get the real size, and view ports, clear and
 // clip rectangles and flat (already positioned) vertices are multiplied on the way.
 #pragma once
@@ -192,7 +192,7 @@ static HRESULT STDMETHODCALLTYPE hs_vbcreate(void* d, UINT size, DWORD usage, DW
 
 static HRESULT STDMETHODCALLTYPE hs_depth(void* d, UINT w, UINT h, DWORD fmt, DWORD ms, DWORD q, BOOL dis, void** out, HANDLE* sh)
 {
-    if (w == 800 && h == 600) { w = g_resW; h = g_resH; }
+    if ((int)w == g_baseW && (int)h == g_baseH) { w = g_resW; h = g_resH; }
     if (g_trace) shim_log("display: depth buffer %ux%u", w, h);
     return s_depth(d, w, h, fmt, ms, q, dis, out, sh);
 }
@@ -289,12 +289,66 @@ static void tell_unknown_flat(void)
     told = true; shim_log("display: flat shapes from an unknown buffer (type 0x%lx)", g_fvf);
 }
 
+static UINT vertex_count(DWORD type, UINT n) { return type == 1 ? n : type == 2 ? n * 2 : type == 3 ? n + 1 : type == 4 ? n * 3 : n + 2; }
+
+// HDPatch: score card, pause menu and loading pages are 800x600 pictures (in 1024x1024 textures) in the middle of a wider screen.
+// Their background is continued to the edges: a see-through or framed one with its border colour, a photo mirrored.
+static void page_sides(void* d, UINT first, UINT count)
+{
+    FlatBuffer* b = g_stream;
+    if (!g_hd || !g_bigTarget || !b || (count != 4 && count != 6) || (g_fvf & 0xF00) != 0x100 || !flat_fvf(g_fvf)) return;
+    UINT st = g_streamStride, at = g_streamOff + first * st, uv = 16 + ((g_fvf & 0x20) ? 4 : 0) + ((g_fvf & 0x40) ? 4 : 0) + ((g_fvf & 0x80) ? 4 : 0);
+    if (st < uv + 8 || st > 64 || at + count * st > b->size) return;
+    const BYTE* v = b->copy + at; const float* lo = (const float*)v, * hi = lo;
+    for (UINT i = 1; i < count; i++) {
+        const float* p = (const float*)(v + i * st);
+        if (p[0] + p[1] < lo[0] + lo[1]) lo = p;
+        if (p[0] + p[1] > hi[0] + hi[1]) hi = p;
+    }
+    float px = (g_baseW - 800) / 2.0f, py = (g_baseH - 600) / 2.0f;
+    if (fabs(lo[0] - px) > 2 || fabs(lo[1] - py) > 2 || fabs(hi[0] - px - 1024) > 2 || fabs(hi[1] - py - 1024) > 2) return;
+    void* tex = NULL; bool mirror = false;
+    if (VCALL(d, 64, HRESULT (STDMETHODCALLTYPE*)(void*, DWORD, void**))(d, 0, &tex) >= 0 && tex) {
+        DWORD k[8] = { 0 };                      // D3DSURFACE_DESC: 0 = format
+        if (VCALL(tex, 10, DWORD (STDMETHODCALLTYPE*)(void*))(tex) == 3 &&
+            VCALL(tex, 17, HRESULT (STDMETHODCALLTYPE*)(void*, UINT, DWORD*))(tex, 0, k) >= 0) mirror = k[0] == 0x31545844 || k[0] == 22;   // DXT1, X8R8G8B8
+        VCALL(tex, 2, ULONG (STDMETHODCALLTYPE*)(void*))(tex);
+    }
+    const float* tl = (const float*)((const BYTE*)lo + uv), * br = (const float*)((const BYTE*)hi + uv);
+    float w = 800, h = 600, in = 1.5f, full = hi[0] - lo[0];
+    float X[4] = { -0.5f, lo[0], lo[0] + w, g_baseW - 0.5f }, Y[4] = { -0.5f, lo[1], lo[1] + h, g_baseH - 0.5f };
+    float U[4] = { mirror ? min(X[1] - X[0], w) : in, mirror ? 0 : in, mirror ? w : w - in, mirror ? w - min(X[3] - X[2], w) : w - in };
+    float V[4] = { mirror ? min(Y[1] - Y[0], h) : in, mirror ? 0 : in, mirror ? h : h - in, mirror ? h - min(Y[3] - Y[2], h) : h - in };
+    static BYTE out[48 * 64]; UINT n = 0;
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) {
+        if ((r == 1 && c == 1) || X[c + 1] - X[c] < 0.5f || Y[r + 1] - Y[r] < 0.5f) continue;
+        static const int cx[6] = { 0, 1, 0, 0, 1, 1 }, cy[6] = { 0, 0, 1, 1, 0, 1 };
+        for (int i = 0; i < 6; i++, n++) {
+            BYTE* o = out + n * st; memcpy(o, lo, st);
+            int xi = c + cx[i], yi = r + cy[i];
+            ((float*)o)[0] = X[xi]; ((float*)o)[1] = Y[yi];
+            // The middle part keeps its own range, so its colours follow the page.
+            float u = c == 1 ? (cx[i] ? w : 0) : U[xi], s = r == 1 ? (cy[i] ? h : 0) : V[yi];
+            ((float*)(o + uv))[0] = tl[0] + (br[0] - tl[0]) * u / full;
+            ((float*)(o + uv))[1] = tl[1] + (br[1] - tl[1]) * s / full;
+        }
+    }
+    if (!n) return;
+    static int told = 0;
+    if (g_trace && told < 12) { told++; shim_log("hd: page background continued to the edges, %s", mirror ? "mirrored" : "border colour"); }
+    static BYTE big[48 * 64];
+    scale_vertices(big, out, n * st, st);
+    s_drawup(d, 4, n / 3, big, st);
+    s_stream(d, 0, b->vb, g_streamOff, g_streamStride);        // Direct3D clears stream 0 after such a draw
+}
+
 static HRESULT STDMETHODCALLTYPE hs_draw(void* d, DWORD t, UINT a, UINT n)
 {
     tell_unknown_flat();
     bool s = flat_small(d);
     HRESULT r = s_draw(d, t, a, n);
     if (s) flat_back(d);
+    else page_sides(d, a, vertex_count(t, n));
     return r;
 }
 static HRESULT STDMETHODCALLTYPE hs_drawidx(void* d, DWORD t, INT b, UINT m, UINT v, UINT a, UINT n)
@@ -303,6 +357,7 @@ static HRESULT STDMETHODCALLTYPE hs_drawidx(void* d, DWORD t, INT b, UINT m, UIN
     bool s = flat_small(d);
     HRESULT r = s_drawidx(d, t, b, m, v, a, n);
     if (s) flat_back(d);
+    else page_sides(d, b + m, v);
     return r;
 }
 
@@ -314,7 +369,6 @@ static const void* scaled_copy(const void* v, UINT count, UINT stride)
     scale_vertices(mem, (const BYTE*)v, need, stride);
     return mem;
 }
-static UINT vertex_count(DWORD type, UINT n) { return type == 1 ? n : type == 2 ? n * 2 : type == 3 ? n + 1 : type == 4 ? n * 3 : n + 2; }
 
 static HRESULT STDMETHODCALLTYPE hs_drawup(void* d, DWORD t, UINT n, const void* v, UINT stride)
 {
@@ -335,10 +389,10 @@ static SReset s_reset;
 static HRESULT STDMETHODCALLTYPE hs_reset(void* d, BYTE* pp)
 {
     make_windowed(pp);
-    bool ours = pp && *(int*)pp == 800 && *(int*)(pp + 4) == 600;
+    bool ours = pp && *(int*)pp == g_baseW && *(int*)(pp + 4) == g_baseH;
     if (ours) { *(int*)pp = g_resW; *(int*)(pp + 4) = g_resH; }
     HRESULT r = s_reset(d, pp);
-    if (ours) { *(int*)pp = 800; *(int*)(pp + 4) = 600; }
+    if (ours) { *(int*)pp = g_baseW; *(int*)(pp + 4) = g_baseH; }
     g_bigTarget = true; g_stream = NULL;
     shim_log("display: device reset = 0x%08lx", r);
     return r;
