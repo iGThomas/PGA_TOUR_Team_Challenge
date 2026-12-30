@@ -16,7 +16,7 @@ cl /nologo /LD /MT /EHsc /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fd:build\
 if errorlevel 1 ( echo BUILD FAILED: PgaShim.dll & exit /b 1 )
 
 cl /nologo /MT /EHsc /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /Fo:build\ /Fd:build\ PgaLaunch\PgaLaunch.cpp ^
-   /link /SUBSYSTEM:WINDOWS /OUT:build\PgaLaunch.exe user32.lib
+   /link /SUBSYSTEM:WINDOWS /OUT:build\PgaLaunch.exe user32.lib gdi32.lib
 if errorlevel 1 ( echo BUILD FAILED: PgaLaunch.exe & exit /b 1 )
 copy /y build\PgaShim.dll ..\Deploy >nul
 copy /y build\PgaLaunch.exe ..\Deploy >nul
@@ -29,4 +29,4 @@ if errorlevel 1 ( echo BUILD FAILED: GvrSqlite.dll & exit /b 1 )
 copy /y build\GvrSqlite.dll ..\Deploy >nul
 
 :setup
-call Setup\build.cmd
+call ..\setup\src\build.cmd

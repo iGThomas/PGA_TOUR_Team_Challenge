@@ -25,7 +25,7 @@ The game itself is not included in the download. The three ISO files are preserv
 
 1. Download the three ISO files from the Internet Archive page above.
 2. Download **`PGA-TOUR-Team-Challenge-<version>-Setup.exe`** from [Releases](../../releases).
-3. Mount the three ISO files: right-click each one > **Mount**. Or leave them in the same folder as the Setup file, and Setup opens them itself.
+3. Put the three ISO files in the same folder as the Setup file. You do not need to mount them.
 4. Double-click the Setup file. Click **Yes** when Windows asks for administrator rights.
 5. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 6. Pick a folder, for example `C:\Games`. The install takes a few minutes.
@@ -86,8 +86,15 @@ World Tour is a career on 18-hole courses. Choose **World Tour** in the main men
 
 The course list shows your score, your points and how often you played each course. No player card is needed.
 
+## Game Face
+
+Game Face makes your own golfer. Choose **More Games**, then **Game Face**, and type a number of 6 or 7 digits. Pick a golfer to start from, change the face, hair, clothes and equipment, and choose **Yes** when the game asks to save. The same number opens your golfer again.
+
+To play as your golfer, choose the last portrait on the golfer page. Play Golf then asks for the number.
+
 ## Known problems
 
+- In rare cases the menus close with a script error. Start the game again.
 - In rare cases a round starts with a black course behind the scores. Close the round and start it again.
 - No gamepad compatibility yet.
 
@@ -101,6 +108,7 @@ All settings are in `pga_settings.ini` in the install folder. Each one has a sho
 | `HDPatch` | `true` plays the round on the whole wide screen. `false` keeps the arcade's 4:3 shape. |
 | `HudSize` | Size of the scores, map and clubs with `HDPatch`. `100` is the arcade size, `56` is small. |
 | `Resolution` | `auto` is as sharp as the screen allows. `800x600` is the arcade original, also in shape. |
+| `DpiAware` | `true` keeps the picture sharp when Windows display scaling is above 100 %. |
 | `Stretch` | `true` stretches the menus over a wide screen. `false` keeps black bars at the sides. |
 | `MouseScale` | Swing sensitivity. Higher is faster. |
 | `InvertY` | `true` reverses the swing direction. |
@@ -111,7 +119,8 @@ All settings are in `pga_settings.ini` in the install folder. Each one has a sho
 
 | Folder | What is in it |
 |---|---|
-| `src` | The launcher, the controls and display code, the database layer and Setup |
+| `src` | The launcher, the controls and display code and the database layer |
+| `setup` | The one-file Setup program and the script that packs it |
 | `Deploy` | The finished files that the installer copies |
 | `Tools` | The scripts that make the database and the Setup file |
 

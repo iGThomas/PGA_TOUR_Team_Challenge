@@ -72,6 +72,27 @@ static BOOL CALLBACK order_window(HWND h, LPARAM)
     return TRUE;
 }
 
+// ---------------------------------------------------------------- display scaling
+// With Windows display scaling above 100%, Windows shows the game a smaller screen and enlarges
+// its picture, which looks soft. The launcher, the menus and the round ask for the real screen size
+// instead. The game's programs are not changed. [Display] DpiAware=false turns it off.
+static void setup_dpi(const std::string& ini)
+{
+    char v[16] = "";
+    GetPrivateProfileStringA("Display", "DpiAware", "true", v, sizeof v, ini.c_str());
+    if (!_stricmp(v, "false") || !strcmp(v, "0")) { logf("display scaling: DpiAware=false, Windows enlarges the picture"); return; }
+    typedef BOOL (WINAPI* SetContext)(HANDLE);
+    SetContext set = (SetContext)GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext");
+    if (!(set && set((HANDLE)-4))) SetProcessDPIAware();             // -4 = per monitor, version 2
+    char cur[512] = "";
+    GetEnvironmentVariableA("__COMPAT_LAYER", cur, sizeof cur);      // the menus and the round inherit it
+    if (!strstr(cur, "HighDpiAware")) SetEnvironmentVariableA("__COMPAT_LAYER", (std::string(cur) + (cur[0] ? " " : "") + "HighDpiAware").c_str());
+    HDC dc = GetDC(NULL);
+    int d = dc ? GetDeviceCaps(dc, LOGPIXELSX) : 96;
+    if (dc) ReleaseDC(NULL, dc);
+    logf("display scaling: %d%%, screen %dx%d, the game sees the real size", d * 100 / 96, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+}
+
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR cmd, int)
 {
     GetModuleFileNameA(NULL, g_root, MAX_PATH);
@@ -84,6 +105,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR cmd, int)
         _snprintf(g_log, sizeof g_log, "%s\\LOG\\launch.log", g_root);
     }
     logf("==== PgaLaunch build %s %s, install %s", __DATE__, __TIME__, g_root);
+    setup_dpi(ini);
 
     std::string bin = root + "\\PGA_TOUR_GOLF_2006\\Bin";
     std::string exe = bin + "\\PGA_TOUR_GOLF_2006.exe";

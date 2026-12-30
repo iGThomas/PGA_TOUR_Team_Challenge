@@ -631,13 +631,15 @@ static HRESULT __fastcall h_dxpresent(void* self, void* edx, const RECT* a, cons
 
 
 #include "PgaHd.h"
+#include "PgaFace.h"
 
 static void load_resolution(const char* ini)
 {
     char v[32];
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
     GetPrivateProfileStringA("Display", "HDPatch", "true", v, sizeof v, ini);
-    g_hd = !g_isShell && g_windowed && (!_stricmp(v, "true") || !strcmp(v, "1"));
+    g_face = !g_isShell && strstr(GetCommandLineA(), "/GAMEFACE") != NULL;
+    g_hd = !g_isShell && !g_face && g_windowed && (!_stricmp(v, "true") || !strcmp(v, "1"));
     GetPrivateProfileStringA("Display", "Resolution", "auto", v, sizeof v, ini);
     if (!_stricmp(v, "auto")) {                  // the whole screen, or the largest 4:3 picture that fits it
         int w = sw, h = sh;
@@ -915,6 +917,22 @@ static bool launch_allowed(const char* lower)
     return false;
 }
 
+// The menus count the users of a shared text without a lock. That may be behind a rare crash where a
+// text was damaged (cause not proven). MenuOneCore=true runs the menus on one core.
+static DWORD_PTR g_allCores = 0;                          // what the round gets back, 0 = nothing changed
+static void menus_on_one_core(const char* ini)
+{
+    char v[16];
+    DWORD_PTR mine = 0, all = 0;
+    GetPrivateProfileStringA("Debug", "MenuOneCore", "false", v, sizeof v, ini);
+    if (_stricmp(v, "true") && strcmp(v, "1")) return;
+    if (!GetProcessAffinityMask(GetCurrentProcess(), &mine, &all) || !mine) return;
+    DWORD_PTR one = mine & (~mine + 1);
+    if (!SetProcessAffinityMask(GetCurrentProcess(), one)) { shim_log("menus: could not choose one core (%lu)", GetLastError()); return; }
+    g_allCores = mine;
+    shim_log("menus: on one processor core (0x%lx of 0x%lx)", (DWORD)one, (DWORD)mine);
+}
+
 static void inject_self(HANDLE proc, HANDLE thread)
 {
     char shim[MAX_PATH];
@@ -971,6 +989,7 @@ static BOOL WINAPI h_cprA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSEC
     shim_log("launch: %s", fixed);
     BOOL ok = o_cprA(NULL, fixed, pa, ta, inh, fl | CREATE_SUSPENDED, env, cwd2, si, pi);
     if (!ok) { shim_log("launch failed: Windows error %lu", GetLastError()); return FALSE; }
+    if (g_allCores && !SetProcessAffinityMask(pi->hProcess, g_allCores)) shim_log("launch: could not give the round all cores (%lu)", GetLastError());
     inject_self(pi->hProcess, pi->hThread);
     if (!(fl & CREATE_SUSPENDED)) ResumeThread(pi->hThread);
     return TRUE;
@@ -1298,6 +1317,7 @@ static void after_load(void)
             static void* const hooks[] = { (void*)h_sd_ctor, (void*)h_sd_inserted, (void*)h_sd_read, (void*)h_sd_buf, (void*)h_sd_id, (void*)h_sd_dtor };
             patch_delay_imports(e, "PLUSDE.dll", names, hooks, 6);
             hook_board(e);
+            hook_face(e);
             net_start(e);
             hook_tasks();
             if (g_trace && !patch_import(e, "DXWrap.dll",
@@ -1713,6 +1733,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     const char* exeName = strrchr(exe, '\\');
     g_isShell = exeName && !_stricmp(exeName + 1, "AMPlayer.exe");
     shim_log("==== PgaShim build %s %s in %s", __DATE__, __TIME__, exe);
+    if (g_isShell) menus_on_one_core(ini);
     install();
     return TRUE;
 }

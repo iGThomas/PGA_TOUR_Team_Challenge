@@ -11,6 +11,7 @@ The settings named here are in `pga_settings.ini`.
 | The round is drawn at the height of your screen. The arcade draws it at 800x600. | `Resolution` |
 | The round uses the whole wide screen and shows more of the course. Nothing is stretched. | `HDPatch` |
 | The scores, the map and the clubs sit at the edges of the wide screen and can be made smaller. | `HudSize` |
+| The picture stays sharp when Windows display scaling is above 100 %. | `DpiAware` |
 | The scores, the hole map and the pause menu are enlarged with the picture. | `Resolution` |
 | The menus can be stretched over a wide screen. | `Stretch` |
 
@@ -33,6 +34,9 @@ The settings named here are in `pga_settings.ini`.
 | Play Golf offers 11 more courses, which the arcade kept for World Tour and a monthly bonus. | none |
 | World Tour can be chosen in the main menu. | none |
 | World Tour starts in Free Play, without coins. | none |
+| Game Face works without a card reader. Golfers are saved under a player number. | none |
+| Your own golfer can be chosen for a round by its number. | none |
+| Game Face always uses the 4:3 picture, the shape it was made for. | none |
 
 ## Fixes
 
@@ -41,6 +45,7 @@ The settings named here are in `pga_settings.ini`.
 | Quitting a round, or finishing it, no longer ends with an error. | none |
 | The menus skip a damaged plug-in entry when Windows reports a new device. | none |
 | The leaderboard after a hole loads. | none |
+| The menus can run on one processor core, to try when they crash. Off by default. | `MenuOneCore` |
 
 ## Windows
 
